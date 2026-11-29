@@ -1,0 +1,23 @@
+.{
+    .name = .trace_viewer,
+    .version = "0.0.0",
+    .fingerprint = 0x5e147f8e2c33b33e,
+    .minimum_zig_version = "0.17.1",
+    .dependencies = .{
+        // The native-UI toolkit the viewer draws with (webview-free `ui.*`
+        // path). Pinned to the version the feasibility spike built against.
+        .nanoui = .{
+            .url = "git+https://github.com/justrach/nanoui?ref=v0.14.6#c4de0bb43e23cf289af2091a461871676d970e36",
+            .hash = "nanoui-0.14.6-we0KMYrDQwD3BB0rVUDlHfF-f8b0KuLbhPI6o6yjitIS",
+        },
+        // The parent library: `pouch.trace` defines the `.ptrc` format this reads,
+        // `pouch.disasm` is the Zydis-backed decoder, and `pouch.util.getEnv`
+        // resolves the per-user directory for the recent-trace list.
+        .pouch = .{ .path = "../.." },
+    },
+    .paths = .{
+        "build.zig",
+        "build.zig.zon",
+        "src",
+    },
+}

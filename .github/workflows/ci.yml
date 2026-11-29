@@ -1,0 +1,75 @@
+name: CI
+
+# Runs in the PUBLIC pouch mirror (free CI). pouch is a module: it ships no binary and is built
+# only inside the projects that embed it, so it has no build/ship matrix. This workflow just runs its
+# test suite across the targets pouch supports, including the 32-bit and Wine paths that have their
+# own code shapes.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fmt:
+    name: 🎨 Format & Lint
+    runs-on: ubuntu-26.04
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      - name: ⚡ Setup Zig
+        uses: mlugg/setup-zig@v2
+
+      - name: 🎨 Format
+        run: zig fmt --check --exclude zig-pkg .
+
+      - name: 🔍 Lint
+        if: ${{ !cancelled() }}
+        run: zig build -j8 lint
+
+  test:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: 🐧 Linux x64,   os: ubuntu-26.04, target: x86_64-linux-gnu }
+          - { name: 🐧 Linux x86,   os: ubuntu-26.04, target: x86-linux-gnu }
+          - { name: 🪟 Windows x64, os: windows-2025, target: x86_64-windows }
+          - { name: 🪟 Windows x86, os: windows-2025, target: x86-windows }
+          # The Windows x64 suite again, under Wine on Linux — the only place Wine detection
+          # returns true. `-fwine` makes Zig execute the PE through Wine.
+          - { name: 🍷 Windows x64 (Wine), os: ubuntu-26.04, target: x86_64-windows, wine: true }
+
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      - name: ⚡ Setup Zig
+        uses: mlugg/setup-zig@v2
+
+      # The 32-bit Linux suite links the system glibc, which the x64 runner does not ship for
+      # i386; without this the tests build but cannot execute.
+      - name: 📦 32-bit glibc runtime
+        if: matrix.target == 'x86-linux-gnu'
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y libc6:i386
+
+      - name: 🍷 Install Wine
+        if: matrix.wine
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y wine
+
+      - name: 🧪 Test
+        run: zig build -j8 test -Dtarget=${{ matrix.target }} ${{ matrix.wine && '-fwine' || '' }} --summary all

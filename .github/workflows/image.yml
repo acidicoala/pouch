@@ -1,0 +1,85 @@
+name: Build environment image
+
+# Runs in the PUBLIC pouch mirror (free CI). pouch is the foundation layer and public, so it hosts
+# the shared, pinned Zig build environment. This workflow builds the image from the Containerfile
+# and pushes it to the public GHCR package ghcr.io/acidicoala/zig-build. smoke's mirror release and
+# the local release build then pull one identical, digest-pinnable environment rather than each
+# rebuilding it — the "one world" guarantee: the same image, invoked the same way, in both places.
+#
+# It re-publishes only when the Containerfile changes (it carries the base-image digest, the Zig
+# version, and the Zig checksum) or when this workflow changes — not on every release.
+#
+# The image is the base environment only: the release job never runs inside it via a job
+# `container:` (the debian-slim base ships no Node.js, which GitHub's JavaScript actions need).
+# Consumers invoke it with `docker run <image> <build-script>` and keep checkout/attest/release on
+# the host runner.
+#
+# One-time setup: GHCR packages are created private. After the first push, set the zig-build
+# package to public once in the repository's package settings so anonymous pulls work.
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - Containerfile
+      - .github/workflows/image.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: 🐳 Build & push zig-build
+    runs-on: ubuntu-26.04
+    steps:
+      - name: 📥 Checkout
+        uses: actions/checkout@v7
+
+      # Tag the image with the Zig version the Containerfile pins, so the tag tracks the pin with
+      # no second place to update. The digest (reported below) is the stable reference consumers
+      # pin to.
+      - name: 🏷️ Read the Zig pin
+        id: pin
+        run: |
+          set -euo pipefail
+          zig_version="$(sed -nE 's/^ARG ZIG_VERSION=(.*)$/\1/p' Containerfile | head -1)"
+          [ -n "$zig_version" ] || { echo "::error::no ARG ZIG_VERSION in Containerfile"; exit 1; }
+          echo "zig=$zig_version" >> "$GITHUB_OUTPUT"
+
+      - name: 🔑 Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: 🐳 Build & push
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Containerfile
+          push: true
+          tags: |
+            ghcr.io/acidicoala/zig-build:${{ steps.pin.outputs.zig }}
+            ghcr.io/acidicoala/zig-build:latest
+
+      # The digest is the reproducible, immutable reference. Record it so the consuming repos can
+      # pin `ghcr.io/acidicoala/zig-build@<digest>`.
+      - name: 📋 Report the digest
+        run: |
+          {
+            echo "### zig-build image published"
+            echo ""
+            echo "Digest: \`ghcr.io/acidicoala/zig-build@${{ steps.build.outputs.digest }}\`"
+            echo ""
+            echo "Tags: \`${{ steps.pin.outputs.zig }}\`, \`latest\`"
+            echo ""
+            echo "Pin the consuming repositories to the digest above."
+          } >> "$GITHUB_STEP_SUMMARY"

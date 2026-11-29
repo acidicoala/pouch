@@ -1,0 +1,4 @@
+# Keep LF line endings in the repo and on checkout everywhere.
+# Zig sources and the POSIX shell hook are LF-native; CRLF would break the
+# hook's shebang on Unix and can trip up `zig fmt`.
+* text=auto eol=lf
